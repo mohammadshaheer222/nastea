@@ -9,7 +9,7 @@ import { getServerCmsContent, resolveSeoMedia } from '@/lib/serverCms';
 export const dynamic = 'force-dynamic';
 
 export async function generateMetadata(): Promise<Metadata> {
-  const cms = getServerCmsContent();
+  const cms = await getServerCmsContent();
   const { seo, brand } = cms;
   const { baseUrl, logoPath, seoImagePath } = resolveSeoMedia(cms);
   const seoAlt = `${brand.name} — ${brand.tagline}`;
@@ -53,12 +53,12 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 }
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const cms = getServerCmsContent();
+  const cms = await getServerCmsContent();
   const { logoAbsoluteUrl, seoImageAbsoluteUrl } = resolveSeoMedia(cms);
   const orgSchema = {
     '@context': 'https://schema.org',

@@ -12,11 +12,11 @@ function verifyToken(token) {
 }
 
 function getCookieOptions() {
-  const isProd = env.nodeEnv === 'production';
+  const isProd = env.nodeEnv === 'production' || process.env.VERCEL === '1';
   return {
     httpOnly: true,
     secure: isProd,
-    sameSite: isProd ? 'none' : 'lax',
+    sameSite: 'lax',
     maxAge: 7 * 24 * 60 * 60 * 1000,
     path: '/',
   };

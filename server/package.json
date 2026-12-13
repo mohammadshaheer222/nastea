@@ -2,7 +2,7 @@
   "name": "nastea-server",
   "version": "1.0.0",
   "description": "Nastea Pure Natural Tea Powder - REST API Backend",
-  "main": "src/server.js",
+  "main": "src/app.js",
   "type": "commonjs",
   "scripts": {
     "start": "node src/server.js",

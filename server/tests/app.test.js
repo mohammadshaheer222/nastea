@@ -1,9 +1,16 @@
+process.env.NODE_ENV = 'test';
+
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
 
 const app = require('../src/app');
+const { disconnectDB } = require('../src/config/db');
 const { calculateCouponDiscount } = require('../src/utils/couponCalculator');
+
+test.after(async () => {
+  await disconnectDB();
+});
 
 test('calculateCouponDiscount handles percentage and fixed coupons accurately', () => {
   const pctCoupon = {

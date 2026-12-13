@@ -2,7 +2,36 @@ import fs from 'fs';
 import path from 'path';
 import { CmsContent, DEFAULT_CMS_CONTENT } from '@/data/defaultCmsContent';
 
-export function getServerCmsContent(): CmsContent {
+/**
+ * Fetches live CMS content on the server using the Vercel service binding
+ * (SERVER_URL), falling back to local disk CMS JSON in standalone dev or
+ * static defaults during builds.
+ */
+export async function getServerCmsContent(): Promise<CmsContent> {
+  const boundServerUrl =
+    process.env.SERVER_URL || process.env.INTERNAL_API_URL || '';
+
+  if (boundServerUrl) {
+    try {
+      const targetUrl = new URL('/api/cms', boundServerUrl).toString();
+      const res = await fetch(targetUrl, {
+        cache: 'no-store',
+        signal: AbortSignal.timeout(3000),
+      });
+      if (res.ok) {
+        const json = (await res.json()) as {
+          success?: boolean;
+          data?: CmsContent;
+        };
+        if (json?.success && json.data) {
+          return json.data;
+        }
+      }
+    } catch {
+      // Fall through to local file or bundled defaults
+    }
+  }
+
   try {
     const filePath = path.resolve(
       process.cwd(),
@@ -15,6 +44,7 @@ export function getServerCmsContent(): CmsContent {
   } catch {
     // Fallback to defaults
   }
+
   return DEFAULT_CMS_CONTENT;
 }
 

@@ -12,7 +12,7 @@ export async function generateMetadata({
   params: Promise<{ id: string }>;
 }): Promise<Metadata> {
   const { id } = await params;
-  const cms = getServerCmsContent();
+  const cms = await getServerCmsContent();
   const { seoImagePath } = resolveSeoMedia(cms);
   const product = cms.products.find((p) => p.id === id || p.slug === id);
   if (!product) {
@@ -43,7 +43,7 @@ export default async function ProductPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const cms = getServerCmsContent();
+  const cms = await getServerCmsContent();
   const { logoAbsoluteUrl, toAbsoluteUrl } = resolveSeoMedia(cms);
   const product = cms.products.find((p) => p.id === id || p.slug === id);
   if (!product) {

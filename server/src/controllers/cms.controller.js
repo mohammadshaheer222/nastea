@@ -1,8 +1,12 @@
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
+const mongoose = require('mongoose');
+const CmsDocument = require('../models/CmsDocument');
 
 const DATA_DIR = path.join(__dirname, '../../data');
 const CMS_FILE = path.join(DATA_DIR, 'cms-content.json');
+const TMP_CMS_FILE = path.join(os.tmpdir(), 'nastea-cms-content.json');
 
 const DEFAULT_CMS = {
   brand: {
@@ -409,67 +413,119 @@ const DEFAULT_CMS = {
   ],
 };
 
-function ensureFile() {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-  }
-  if (!fs.existsSync(CMS_FILE)) {
-    fs.writeFileSync(CMS_FILE, JSON.stringify(DEFAULT_CMS, null, 2), 'utf8');
-  }
-}
-
-function readCms() {
-  ensureFile();
-  try {
-    const raw = fs.readFileSync(CMS_FILE, 'utf8');
-    const parsed = JSON.parse(raw);
-    return {
-      ...DEFAULT_CMS,
-      ...parsed,
-      brand: { ...DEFAULT_CMS.brand, ...(parsed.brand || {}) },
-      navLinks: { ...DEFAULT_CMS.navLinks, ...(parsed.navLinks || {}) },
-      contact: { ...DEFAULT_CMS.contact, ...(parsed.contact || {}) },
-    };
-  } catch {
-    return DEFAULT_CMS;
-  }
-}
-
-exports.getCmsContent = (_req, res) => {
-  const data = readCms();
-  res.json({ success: true, data });
-};
-
-exports.updateCmsContent = (req, res) => {
-  const incoming = req.body;
-  if (!incoming || typeof incoming !== 'object') {
-    return res.status(400).json({ success: false, message: 'Invalid CMS payload' });
-  }
-  ensureFile();
-  const current = readCms();
-  const next = {
-    ...current,
+function mergeCms(base, incoming = {}) {
+  return {
+    ...base,
     ...incoming,
-    brand: { ...current.brand, ...(incoming.brand || {}) },
-    navLinks: { ...(current.navLinks || DEFAULT_CMS.navLinks), ...(incoming.navLinks || {}) },
-    contact: { ...current.contact, ...(incoming.contact || {}) },
-    hero: { ...current.hero, ...(incoming.hero || {}) },
-    homeSections: { ...current.homeSections, ...(incoming.homeSections || {}) },
-    about: { ...current.about, ...(incoming.about || {}) },
-    contactPage: { ...current.contactPage, ...(incoming.contactPage || {}) },
-    footer: { ...current.footer, ...(incoming.footer || {}) },
-    seo: { ...current.seo, ...(incoming.seo || {}) },
-    products: Array.isArray(incoming.products) ? incoming.products : current.products,
-    benefits: Array.isArray(incoming.benefits) ? incoming.benefits : current.benefits,
-    reviews: Array.isArray(incoming.reviews) ? incoming.reviews : current.reviews,
-    faqs: Array.isArray(incoming.faqs) ? incoming.faqs : current.faqs,
+    brand: { ...base.brand, ...(incoming.brand || {}) },
+    navLinks: { ...(base.navLinks || DEFAULT_CMS.navLinks), ...(incoming.navLinks || {}) },
+    contact: { ...base.contact, ...(incoming.contact || {}) },
+    hero: { ...base.hero, ...(incoming.hero || {}) },
+    homeSections: { ...base.homeSections, ...(incoming.homeSections || {}) },
+    about: { ...base.about, ...(incoming.about || {}) },
+    contactPage: { ...base.contactPage, ...(incoming.contactPage || {}) },
+    footer: { ...base.footer, ...(incoming.footer || {}) },
+    seo: { ...base.seo, ...(incoming.seo || {}) },
+    products: Array.isArray(incoming.products) ? incoming.products : base.products,
+    benefits: Array.isArray(incoming.benefits) ? incoming.benefits : base.benefits,
+    reviews: Array.isArray(incoming.reviews) ? incoming.reviews : base.reviews,
+    faqs: Array.isArray(incoming.faqs) ? incoming.faqs : base.faqs,
   };
-  fs.writeFileSync(CMS_FILE, JSON.stringify(next, null, 2), 'utf8');
-  return res.json({ success: true, data: next });
+}
+
+function readCmsFromFile() {
+  for (const candidate of [TMP_CMS_FILE, CMS_FILE]) {
+    try {
+      if (fs.existsSync(candidate)) {
+        const raw = fs.readFileSync(candidate, 'utf8');
+        return mergeCms(DEFAULT_CMS, JSON.parse(raw));
+      }
+    } catch {
+      // ignore corrupt or unreadable fallback file
+    }
+  }
+  return DEFAULT_CMS;
+}
+
+function writeCmsToFileBestEffort(payload) {
+  const serialized = JSON.stringify(payload, null, 2);
+  try {
+    if (!fs.existsSync(DATA_DIR)) {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+    }
+    fs.writeFileSync(CMS_FILE, serialized, 'utf8');
+    return;
+  } catch {
+    // Vercel serverless deployment bundle is read-only; fall back to /tmp
+  }
+  try {
+    fs.writeFileSync(TMP_CMS_FILE, serialized, 'utf8');
+  } catch {
+    // ignore if /tmp write fails
+  }
+}
+
+async function readCms() {
+  if (mongoose.connection.readyState === 1) {
+    try {
+      const doc = await CmsDocument.findOne({ key: 'default' }).lean();
+      if (doc && doc.data) {
+        return mergeCms(DEFAULT_CMS, doc.data);
+      }
+      const seeded = readCmsFromFile();
+      await CmsDocument.findOneAndUpdate(
+        { key: 'default' },
+        { key: 'default', data: seeded },
+        { upsert: true, new: true }
+      );
+      return seeded;
+    } catch (err) {
+      console.warn('CMS Mongo read fallback:', err.message);
+    }
+  }
+  return readCmsFromFile();
+}
+
+async function persistCms(next) {
+  if (mongoose.connection.readyState === 1) {
+    await CmsDocument.findOneAndUpdate(
+      { key: 'default' },
+      { key: 'default', data: next },
+      { upsert: true, new: true }
+    );
+  }
+  writeCmsToFileBestEffort(next);
+}
+
+exports.getCmsContent = async (_req, res, next) => {
+  try {
+    const data = await readCms();
+    res.json({ success: true, data });
+  } catch (err) {
+    next(err);
+  }
 };
 
-exports.resetCmsContent = (_req, res) => {
-  ensureFile();
-  fs.writeFileSync(CMS_FILE, JSON.stringify(DEFAULT_CMS, null, 2), 'utf8');
-  return res.json({ success: true, data: DEFAULT_CMS });
+exports.updateCmsContent = async (req, res, next) => {
+  try {
+    const incoming = req.body;
+    if (!incoming || typeof incoming !== 'object') {
+      return res.status(400).json({ success: false, message: 'Invalid CMS payload' });
+    }
+    const current = await readCms();
+    const nextContent = mergeCms(current, incoming);
+    await persistCms(nextContent);
+    return res.json({ success: true, data: nextContent });
+  } catch (err) {
+    return next(err);
+  }
+};
+
+exports.resetCmsContent = async (_req, res, next) => {
+  try {
+    await persistCms(DEFAULT_CMS);
+    return res.json({ success: true, data: DEFAULT_CMS });
+  } catch (err) {
+    return next(err);
+  }
 };

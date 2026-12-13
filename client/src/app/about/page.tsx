@@ -6,7 +6,7 @@ import { getServerCmsContent, resolveSeoMedia } from '@/lib/serverCms';
 export const dynamic = 'force-dynamic';
 
 export async function generateMetadata(): Promise<Metadata> {
-  const cms = getServerCmsContent();
+  const cms = await getServerCmsContent();
   const { seoImagePath } = resolveSeoMedia(cms);
   const title = `About ${cms.brand.name} — ${cms.about.title}`;
   return {
